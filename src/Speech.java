@@ -12,7 +12,38 @@ import org.json.JSONObject;
 final class Speech {
     private static boolean ready;
     private static long token;
-    static volatile String device="未加载";
+    static volatile String device="待首次合成 · 原音和缓存无需加载模型";
+    static volatile String diagnosis="";
+    static volatile boolean testing;
+
+    static void check(Shelf shelf) {
+        if(testing || Reader.running)return;
+        testing=true;
+        diagnosis="正在检测，首次准备需要一些时间…";
+        Reader.synth.execute(()->{
+            try {
+                initialize(shelf);
+                diagnosis="正在合成测试句…";
+                File output=render(shelf,"晚安，愿你有个好梦。",0,95,true);
+                try {
+                    if(output.length()<4800)throw new IOException("音频过短");
+                    int audible=0;
+                    try(BufferedInputStream audio=new BufferedInputStream(new FileInputStream(output))){
+                        int low;
+                        while((low=audio.read())>=0){
+                            int high=audio.read();
+                            if(high<0)throw new IOException("音频不完整");
+                            if(Math.abs((short)(low | high<<8))>100)audible++;
+                        }
+                    }
+                    if(audible<240)throw new IOException("音频接近静音，请检查参考录音");
+                    diagnosis=String.format(Locale.CHINA,"检测通过 · 已合成 %.1f 秒非静音音频",output.length()/48000.0);
+                } finally {output.delete();}
+            } catch(Exception | LinkageError failure){
+                diagnosis=ready?"合成失败 · "+failure.getMessage():"";
+            } finally {testing=false;}
+        });
+    }
 
     static synchronized void cancel() {
         if (token!=0) nativeCancel(token);
@@ -38,6 +69,14 @@ final class Speech {
     }
     static void initialize(Shelf shelf) throws Exception {
         if (ready) return;
+        device="正在准备本地模型…";
+        try {load(shelf);}
+        catch(Exception | LinkageError error){
+            device="加载失败 · "+error.getMessage();
+            throw error;
+        }
+    }
+    private static void load(Shelf shelf) throws Exception {
         File root=new File(shelf.app.getFilesDir(),"v79-1");
         File voices=new File(root,"voices");
         voices.mkdirs();
@@ -81,6 +120,9 @@ final class Speech {
         return prefs.getString("emotion/"+main+"/"+style,fallback);
     }
     static File produce(Shelf shelf,String text,int style,int speed) throws Exception {
+        return render(shelf,text,style,speed,false);
+    }
+    private static File render(Shelf shelf,String text,int style,int speed,boolean test) throws Exception {
         String main=shelf.prefs.getString("sample","ros.wav");
         String sample=reference(shelf.prefs,main,style);
         String prompt=Emotion.prompt(style,shelf.prefs.getInt("strength",35));
@@ -88,7 +130,7 @@ final class Speech {
         String hash=android.util.Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(unique.getBytes("UTF-8")),11);
         File cache=new File(shelf.app.getFilesDir(),"audio");
         cache.mkdirs();
-        File file=new File(cache,hash+".pcm");
+        File file=new File(cache,(test?UUID.randomUUID().toString():hash)+".pcm");
         if (file.length()>0) return file;
         initialize(shelf);
         long cancel=open();
