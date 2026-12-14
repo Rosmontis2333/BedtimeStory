@@ -22,6 +22,8 @@ public class Reader extends Service {
     AudioManager manager;
     AudioFocusRequest focus;
     PowerManager.WakeLock lock;
+    MediaPlayer ambience;
+    long started;
     NotificationManager notifier;
     final Handler main=new Handler(Looper.getMainLooper());
     final BroadcastReceiver unplug=new BroadcastReceiver() {
@@ -68,6 +70,7 @@ public class Reader extends Service {
         generation++;
         running=false;
         Speech.cancel();
+        releaseAmbience();
         status=reason;
         until=0;
         main.removeCallbacksAndMessages(null);
@@ -75,11 +78,45 @@ public class Reader extends Service {
         stopSelf();
     }
     public void onDestroy(){
+        releaseAmbience();
         if(lock.isHeld())lock.release();
         manager.abandonAudioFocusRequest(focus);
         session.release();
         unregisterReceiver(unplug);
         super.onDestroy();
+    }
+    void releaseAmbience(){
+        if(ambience!=null){ambience.release();ambience=null;}
+    }
+    float fade(){
+        if(until==0)return 1f;
+        long remaining=Math.max(0,until-SystemClock.elapsedRealtime());
+        float portion=Math.min(1f,remaining/(float)Math.max(1,until-started));
+        return Math.min(1f,remaining/60000f)*(.80f+.20f*portion);
+    }
+    void startAmbience(int run){
+        releaseAmbience();
+        String path=prefs.getString("background","");
+        if(path.isEmpty() || !prefs.getBoolean("mix",false))return;
+        try{
+            ambience=new MediaPlayer();
+            ambience.setDataSource(new File(getFilesDir(),path).getPath());
+            ambience.setLooping(true);
+            ambience.setOnPreparedListener(player->{
+                if(player!=ambience || generation!=run)return;
+                player.setVolume(.05f,.05f);
+                player.start();
+                main.post(new Runnable(){
+                    public void run(){
+                        if(run!=generation || player!=ambience)return;
+                        float gain=fade()*prefs.getInt("mixLevel",6)/100f;
+                        player.setVolume(gain,gain);
+                        main.postDelayed(this,500);
+                    }
+                });
+            });
+            ambience.prepareAsync();
+        }catch(Exception failure){releaseAmbience();}
     }
     void start(String command) {
         if ("stop".equals(command)){stop("已暂停");return;}
@@ -97,13 +134,18 @@ public class Reader extends Service {
             .setActions(PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).build());
         lock.acquire(6*3600000L);
         int minutes=cache?0:prefs.getInt("minutes",45);
-        until=minutes>0?SystemClock.elapsedRealtime()+minutes*60000L:0;
+        started=SystemClock.elapsedRealtime();
+        until=minutes>0?started+minutes*60000L:0;
         main.removeCallbacksAndMessages(null);
+        if(!cache)startAmbience(run);else releaseAmbience();
         if(until>0)main.postDelayed(()->{if(run==generation)stop("定时结束");},minutes*60000L);
         worker.submit(()->{
             String result="播放结束";
             try {read(run,command,cache);}
-            catch(Throwable failure){result="未完成 · "+failure.getClass().getSimpleName()+" "+failure.getMessage();}
+            catch(Throwable failure){
+                Throwable cause=failure instanceof ExecutionException?failure.getCause():failure;
+                result="未完成 · "+cause.getMessage();
+            }
             String message=result;
             main.post(()->{if(run==generation)stop(cache && message.equals("播放结束")?"缓存完成":message);});
         });
@@ -154,6 +196,12 @@ public class Reader extends Service {
                 }else{
                     current=lines.get(index);
                     shelf.position(chapter,index);
+                    long minute=System.currentTimeMillis()/60000;
+                    if(prefs.getLong("minute"+book,-1)!=minute){
+                        int slot=prefs.getInt("slot"+book,0);
+                        prefs.edit().putLong("minute"+book,minute).putInt("slot"+book,(slot+1)%61)
+                            .putString("history"+book+slot,chapter+","+index).apply();
+                    }
                     status=Speech.device+" · "+director.state+" · "+(index+1)+"/"+lines.size();
                     if(index==from) {
                         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,entries.get(chapter)).build());
@@ -177,9 +225,7 @@ public class Reader extends Service {
             byte[] bytes=new byte[4800];
             int count;
             while(run==generation && (count=input.read(bytes))>0){
-                long remaining=until-SystemClock.elapsedRealtime();
-                float volume=until==0?1f:Math.min(1f,Math.max(0f,remaining/60000f));
-                output.setVolume(volume);
+                output.setVolume(fade());
                 int sent=0;
                 while(sent<count && run==generation){
                     int written=output.write(bytes,sent,count-sent);

@@ -41,8 +41,6 @@ final class Speech {
         File root=new File(shelf.app.getFilesDir(),"v79-1");
         File voices=new File(root,"voices");
         voices.mkdirs();
-        File model=new File(root,"model.qtts");
-        extract(shelf.app,"model.qtts",model);
         File backend=new File(root,"accel/qnn");
         String gen="gen_cba17ceac5c3a0e6";
         for (String name:shelf.app.getAssets().list("graphs"))
@@ -50,7 +48,11 @@ final class Speech {
         extract(shelf.app,"backend.txt",new File(backend,".accel_backend_manifest"));
         Files.write(new File(root,".accel_staged_manifest").toPath(),"model-v1\nqnn\n".getBytes("UTF-8"));
         nativeSetVoicesDir(voices.getPath());
-        int status=nativeInitFromPath(model.getPath(),root.getPath());
+        int status;
+        try(android.content.res.AssetFileDescriptor model=shelf.app.getAssets().openFd("model.qtts")){
+            status=nativeInitFromFd(model.getParcelFileDescriptor().getFd(),model.getStartOffset(),model.getLength(),root.getPath());
+        }
+        if (status==3) throw new IOException("模型未能启动 (3) · 检查骁龙 8 至尊版 v79 加速支持与模型完整性");
         if (status!=0) throw new IOException("模型初始化失败 "+status);
         if (nativeSetVoicesDir(voices.getPath())!=0) throw new IOException("音色目录不可用");
         device=nativeIsHtpActive()?"NPU · v79":"未启用 NPU";

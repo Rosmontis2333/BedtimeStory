@@ -122,9 +122,7 @@ public class Main extends Activity {
         startForegroundService(new Intent(this,Reader.class).setAction(command));
     }
     void home() throws Exception {
-        TextView moon=text(page,"✧      ☽    ⁺  ·",40,LILAC);
-        moon.setGravity(Gravity.CENTER);
-        moon.setMinHeight(px(100));
+        page.addView(new Night(this),new LinearLayout.LayoutParams(-1,px(158)));
         text(page,prefs.getString("title"+shelf.id(),""),26,INK);
         text(page,shelf.index().get(shelf.chapter()).replace("\t","   ·   "),15,MUTE);
         phrase=text(page,shelf.lines(shelf.chapter()).get(shelf.sentence()),19,INK);
@@ -142,6 +140,17 @@ public class Main extends Activity {
         clock=button(tools,timer(),false,this::chooseTimer);
         button(tools,prefs.getInt("speed",95)+" %",false,this::speed);
         button(page,"浏览本章  ·  点选任一句续听",false,this::sentences);
+        button(page,"昨晚听到哪里了？",false,()->{
+            int[] offsets={5,10,15,20,30,45};
+            String[] labels={"回退约 5 分钟","回退约 10 分钟","回退约 15 分钟","回退约 20 分钟","回退约 30 分钟","回退约 45 分钟"};
+            new AlertDialog.Builder(this).setTitle("按播放记录回退").setItems(labels,(dialog,index)->{
+                int slot=(prefs.getInt("slot"+shelf.id(),0)+60-offsets[index])%61;
+                String point=prefs.getString("history"+shelf.id()+slot,null);
+                if(point==null){toast("暂无这么早的播放记录");return;}
+                String[] fields=point.split(",");
+                jump(Integer.parseInt(fields[0]),Integer.parseInt(fields[1]));
+            }).show();
+        });
         button(page,"提前生成 "+prefs.getInt("ahead",120)+" 分钟音频",false,()->send("cache"));
         button(page,"记住此处",false,()->{
             prefs.edit().putInt("markC"+shelf.id(),shelf.chapter()).putInt("markS"+shelf.id(),shelf.sentence()).apply();
@@ -162,7 +171,7 @@ public class Main extends Activity {
         }catch(Exception error){toast(error.toString());}
     }
     void contents(){
-        try{select("目录",shelf.index(),shelf.chapter(),index->jump(index,0));}
+        try{select("目录",Chapters.labels(shelf.index()),shelf.chapter(),index->jump(index,0));}
         catch(Exception error){toast(error.toString());}
     }
     void sentences(){
@@ -202,7 +211,7 @@ public class Main extends Activity {
     }
     void pick(int code){
         if(Reader.running){toast("请先暂停");return;}
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(code==2?"audio/*":"*/*"),code);
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(code==1?"*/*":"audio/*"),code);
     }
     void library(){
         text(page,"今晚读哪一本？",25,INK);
@@ -233,13 +242,19 @@ public class Main extends Activity {
                 try{
                     String id=UUID.randomUUID().toString();
                     if(request==1) shelf.install(name.replaceFirst("(?i)\\.(txt|epub)$",""),Books.text(file),id);
-                    else {
+                    else if(request==3){
+                        new Voice(file,0,8000);
+                        Files.move(file.toPath(),new File(getFilesDir(),id).toPath());
+                        String old=prefs.getString("background","");
+                        prefs.edit().putString("background",id).putBoolean("mix",true).apply();
+                        if(!old.isEmpty())new File(getFilesDir(),old).delete();
+                    }else {
                         new Voice(file,0,8000);
                         Files.move(file.toPath(),new File(getFilesDir(),id).toPath());
                         prefs.edit().putString("name"+id,name).putString("sample",id).apply();
                     }
                 }finally{file.delete();}
-                runOnUiThread(()->{Reader.current="";show(request==1?0:2);if(request==1)contents();});
+                runOnUiThread(()->{Reader.current="";show(request==1?0:request);if(request==1)contents();});
             }catch(Exception failure){runOnUiThread(()->toast("导入失败 "+failure.getMessage()));}
         });
     }
@@ -291,6 +306,13 @@ public class Main extends Activity {
         button(page,"跳过作者通知  ·  "+(prefs.getBoolean("skip",true)?"开":"关"),false,()->{
             prefs.edit().putBoolean("skip",!prefs.getBoolean("skip",true)).apply();show(3);
         });
+        button(page,"导入循环环境音",false,()->pick(3));
+        if(prefs.contains("background")){
+            button(page,"混合环境音  ·  "+(prefs.getBoolean("mix",false)?"开":"关"),false,()->{
+                prefs.edit().putBoolean("mix",!prefs.getBoolean("mix",false)).apply();show(3);
+            });
+            button(page,"环境音量  ·  "+prefs.getInt("mixLevel",6)+"%",false,()->choose("音量","mixLevel",new int[]{2,4,6,8,10,15},new String[]{"2%","4%","6%","8%","10%","15%"}));
+        }
         text(page,"DeepSeek Flash",20,INK);
         text(page,"启用后，播放和预生成会发送当前小说片段及相邻上文到 DeepSeek，可能产生 API 费用。音频只在本机处理。留空保存可移除密钥。",14,MUTE);
         EditText secret=new EditText(this);

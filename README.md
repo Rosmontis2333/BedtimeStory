@@ -1,0 +1,44 @@
+# 枕边物语
+
+面向骁龙 8 Elite 的个人睡前阅读器。当前是实验版，目标机型为 iQOO Neo 11。Java 原生界面和前台播放服务通过 JNI 调用 Bellbird 的 Rust 引擎。使用 Android 11 或更新版本，建议预留至少 6 GB 空间。
+
+## 使用
+
+1. 进入「声音」，导入本人有权使用的干净普通话录音，开头保留 2 到 8 秒连贯语音。未指定构建样本时必须先导入录音。
+2. 在「今夜」播放内置短篇，首次运行会解包模型并生成音色。状态栏显示引擎是否报告 NPU 激活。试听参考原音仅用于核对素材。
+3. 在「书架」导入 TXT 或无加密 EPUB。目录可按标题筛选，同号条目按原顺序分别保留。异常编号和未编号条目供人工核对。
+4. 暂停后可跳转指定句子、切换书籍或录音。睡眠定时在开始播放时生效，最后一分钟淡出。「昨晚听到哪里了」按最近 61 个有朗读记录的分钟估计位置。
+5. 选择提前生成可从当前位置离线准备音频。缓存为 24 kHz 单声道 PCM，每小时约 173 MB。设置页可清理。缓存时长和语速改变后需重新检查缓存命中。
+
+默认不发送文本。选择保存密钥并手动开启联网分析后，每次读取一组最多 32 句原文及 5 句上文，发送给 DeepSeek Flash。请求会消耗用户 API 额度。模型只提供语气、语速和停顿，朗读原文来自本地。分析失败使用本地固定风格。密钥由 Android Keystore 的 AES-GCM 密钥加密。关闭分析不删除本地标注。卸载会删除应用数据。
+
+## 本地构建
+
+需要 Bash、JDK 17 或更高版本、Python 3.11+、Android SDK Platform 35 和 Build Tools 35.0.0、zip、unzip、shasum。指定 `ANDROID_HOME`。在项目目录准备以下上游发布文件，构建脚本会验证 SHA-256。
+
+```sh
+gh release download v0.2.1 -R keanji-x/bellbird -p 'bellbird-v0.2.1-qcom-arm64.apk'
+gh release download model-v1 -R keanji-x/bellbird -p 'bellbird-model-v1-sd8elite-v79.apk'
+export SIGN_STORE=/absolute/path/to/local.p12
+export PASS_FILE=/absolute/path/to/password-file
+export SAMPLE=/absolute/path/to/optional-reference.wav
+bash build.sh
+```
+
+`SIGN_STORE` 应为单密钥签名库，`PASS_FILE` 首行为密码。两者应保存在项目外。可不设置 `SAMPLE`，此时通过手机导入音频。产物为 `out/BedtimeStory.apk`，仅供本地测试。请保留签名库以便后续覆盖升级。
+
+```sh
+mkdir -p out/check
+javac -d out/check src/Chapters.java test/ChapterCheck.java
+java -cp out/check me.rosmontis.bedtime.ChapterCheck
+```
+
+可追加本地回归样本路径，对特定 743 节 TXT 检查标题数量、顺序、重复编号和异常章号。测试文件不随项目提供。
+
+## 依赖与限制
+
+引擎来自 [Bellbird v0.2.1](https://github.com/keanji-x/bellbird/releases/tag/v0.2.1)，[v79 模型包](https://github.com/keanji-x/bellbird/releases/tag/model-v1) 包含 VoxCPM2 推理资产。可选的普通话参考素材来源为 [PRTS 迷迭香语音记录](https://prts.wiki/w/迷迭香/语音记录)。源码仓库不含上游二进制、录音、小说和签名凭据。各组件和素材的权利归各自权利人，公开分发前需独立确认授权。
+
+目前没有通用 CPU 回退。非 v79 设备可测试书架和分章，不能据此判断实际合成表现。多情绪参考切换、自动充电调度和完整音频编辑仍待开发。
+
+通过 `python3 test/check_package.py out/BedtimeStory.apk "$MODEL" "$SAMPLE"` 检查原模型和打包后的模型、图文件、JNI 导出符号、样本一致性。`MODEL` 为 v79 模型包路径，无样本构建可省略最后一个参数。

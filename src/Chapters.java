@@ -9,6 +9,19 @@ final class Chapters {
     static final Pattern OTHER = Pattern.compile("(?i)^(序章|序言|楔子|前言|引子|终章|尾声|后记|番外篇?|外传|附录|chapter\\s+\\d+|prologue|epilogue)(?:$|[\\s　:：.、（(\\d一二三四五六七八九十].*)");
     static final Pattern NOTICE = Pattern.compile(".*(感言|请假|请个假|请一天假|停更|更新说明|新书|求月票|致读者|上架通知|单章说明).*");
     static final Pattern NUMERIC = Pattern.compile("^\\d{1,5}[、.． ]\\s*[^\\d].{0,40}$");
+    static List<String> labels(List<String> entries) {
+        Set<String> numbers=new HashSet<>();
+        List<String> result=new ArrayList<>();
+        for(String line:entries){
+            int cut=line.indexOf('\t');
+            String title=line.substring(cut+1);
+            java.util.regex.Matcher match=NUMBER.matcher(title);
+            if(line.startsWith("卷\t"))numbers.clear();
+            if(line.startsWith("章\t") && match.lookingAt() && !numbers.add(match.group()))line="重号\t"+title;
+            result.add(line);
+        }
+        return result;
+    }
     final String title, kind;
     final StringBuilder body = new StringBuilder();
 

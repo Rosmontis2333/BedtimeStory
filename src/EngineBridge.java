@@ -7,7 +7,7 @@ public final class EngineBridge {
         System.loadLibrary("voice_engine");
         System.loadLibrary("voice_jni");
     }
-    public static native int nativeInitFromPath(String model, String cache);
+    public static native int nativeInitFromFd(int fd, long offset, long size, String cache);
     public static native int nativeSetVoicesDir(String path);
     public static native boolean nativeIsHtpActive();
     public static native String nativeCreateVoiceFromPcm(String name, short[] pcm, int rate, String language, long cancel, int[] status);
