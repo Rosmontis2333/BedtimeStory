@@ -158,6 +158,16 @@ public class Reader extends Service {
         });
     }
     void read(int run,String command,boolean cache) throws Exception {
+        if(command.startsWith("preview/")){
+            int style=Integer.parseInt(command.substring(8));
+            String example="窗外的风慢慢静了下来。今晚，我们再一起读一小段故事吧。";
+            File audio=make(run,example,new int[]{style,100,0}).get();
+            if(run==generation){
+                status=Speech.device+" · "+Director.styles[style];
+                play(run,audio);
+            }
+            return;
+        }
         List<String> entries=shelf.index();
         int chapter=shelf.chapter(),from=shelf.sentence();
         if("next".equals(command)||"back".equals(command)){

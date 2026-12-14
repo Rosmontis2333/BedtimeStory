@@ -63,7 +63,7 @@ final class Speech {
         if (existing!=null) return existing;
         File file=new File(shelf.app.getFilesDir(),sample);
         if (sample.equals("ros.wav")) extract(shelf.app,sample,file);
-        Voice audio=new Voice(file,shelf.prefs.getInt("start"+sample,0),8000);
+        Voice audio=new Voice(file,shelf.prefs.getInt("start"+sample,0),shelf.prefs.getInt("length"+sample,8000));
         int[] status=new int[1];
         String result=nativeCreateVoiceFromPcm(shelf.prefs.getString("name"+sample,"迷迭香"),audio.pcm,audio.rate,"zh-CN",cancel,status);
         if (result==null || status[0]!=0) throw new IOException("音色创建失败 "+status[0]);
@@ -72,8 +72,9 @@ final class Speech {
         return id;
     }
     static File produce(Shelf shelf,String text,int style,int speed) throws Exception {
-        String sample=shelf.prefs.getString("sample","ros.wav");
-        String unique=sample+"/"+style+"/"+speed+"/"+text;
+        String main=shelf.prefs.getString("sample","ros.wav");
+        String sample=shelf.prefs.getString("emotion/"+main+"/"+style,main);
+        String unique=sample+"/"+shelf.prefs.getInt("start"+sample,0)+"/"+shelf.prefs.getInt("length"+sample,8000)+"/"+style+"/"+speed+"/"+text;
         String hash=android.util.Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(unique.getBytes("UTF-8")),11);
         File cache=new File(shelf.app.getFilesDir(),"audio");
         cache.mkdirs();

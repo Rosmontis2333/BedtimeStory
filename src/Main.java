@@ -23,6 +23,7 @@ public class Main extends Activity {
     LinearLayout page;
     TextView state,phrase,clock,toggle;
     MediaPlayer preview;
+    int previewId;
     final Handler main=new Handler(Looper.getMainLooper());
     final ExecutorService imports=Executors.newSingleThreadExecutor();
     int tab;
@@ -70,6 +71,7 @@ public class Main extends Activity {
         show(0);
         main.post(new Runnable(){
             public void run(){
+                if(tab==2 && state!=null)state.setText(Reader.status);
                 if(tab==0 && state!=null){
                     state.setText(Reader.status);
                     if(!Reader.current.isEmpty()) phrase.setText(Reader.current);
@@ -122,7 +124,17 @@ public class Main extends Activity {
         startForegroundService(new Intent(this,Reader.class).setAction(command));
     }
     void home() throws Exception {
-        page.addView(new Night(this),new LinearLayout.LayoutParams(-1,px(158)));
+        String sample=prefs.getString("sample","ros.wav");
+        File cover=new File(getFilesDir(),"cover-"+sample);
+        if(cover.isFile()){
+            ImageView portrait=new ImageView(this);
+            portrait.setImageBitmap(BitmapFactory.decodeFile(cover.getPath()));
+            portrait.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            portrait.setColorFilter(Color.argb(prefs.getInt("dim",90),13,14,32));
+            portrait.setBackground(panel(PANEL,22));
+            portrait.setClipToOutline(true);
+            page.addView(portrait,new LinearLayout.LayoutParams(-1,px(195)));
+        }else page.addView(new Night(this),new LinearLayout.LayoutParams(-1,px(158)));
         text(page,prefs.getString("title"+shelf.id(),""),26,INK);
         text(page,shelf.index().get(shelf.chapter()).replace("\t","   ·   "),15,MUTE);
         phrase=text(page,shelf.lines(shelf.chapter()).get(shelf.sentence()),19,INK);
@@ -211,7 +223,7 @@ public class Main extends Activity {
     }
     void pick(int code){
         if(Reader.running){toast("请先暂停");return;}
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(code==1?"*/*":"audio/*"),code);
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(code==1?"*/*":code==4?"image/*":"audio/*"),code);
     }
     void library(){
         text(page,"今晚读哪一本？",25,INK);
@@ -231,6 +243,7 @@ public class Main extends Activity {
         super.onActivityResult(request,result,data);
         if(result!=RESULT_OK || data==null)return;
         Uri uri=data.getData();
+        String owner=prefs.getString("sample","ros.wav");
         toast("正在本地导入…");
         imports.submit(()->{
             try{
@@ -242,7 +255,18 @@ public class Main extends Activity {
                 try{
                     String id=UUID.randomUUID().toString();
                     if(request==1) shelf.install(name.replaceFirst("(?i)\\.(txt|epub)$",""),Books.text(file),id);
-                    else if(request==3){
+                    else if(request==4){
+                        Bitmap image=ImageDecoder.decodeBitmap(ImageDecoder.createSource(file),(decoder,info,source)->{
+                            int width=info.getSize().getWidth(),height=info.getSize().getHeight();
+                            decoder.setTargetSampleSize(Math.max(1,(Math.max(width,height)+1599)/1600));
+                            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                        });
+                        File pending=new File(getFilesDir(),"cover-"+owner+".pending");
+                        try(FileOutputStream output=new FileOutputStream(pending)){
+                            if(!image.compress(Bitmap.CompressFormat.PNG,100,output))throw new IOException("无法保存立绘");
+                        }finally{image.recycle();}
+                        if(!pending.renameTo(new File(getFilesDir(),"cover-"+owner)))throw new IOException("立绘替换失败");
+                    }else if(request==3){
                         new Voice(file,0,8000);
                         Files.move(file.toPath(),new File(getFilesDir(),id).toPath());
                         String old=prefs.getString("background","");
@@ -254,30 +278,129 @@ public class Main extends Activity {
                         prefs.edit().putString("name"+id,name).putString("sample",id).apply();
                     }
                 }finally{file.delete();}
-                runOnUiThread(()->{Reader.current="";show(request==1?0:request);if(request==1)contents();});
+                runOnUiThread(()->{Reader.current="";show(request==1 || request==4?0:request);if(request==1)contents();});
             }catch(Exception failure){runOnUiThread(()->toast("导入失败 "+failure.getMessage()));}
         });
     }
     void voices(){
         String sample=prefs.getString("sample","ros.wav");
         text(page,prefs.getString("name"+sample,"迷迭香"),26,INK);
-        text(page,"普通话  /  固定音色  /  本机合成",14,MUTE);
-        button(page,"▷  试听参考原音",true,()->{
-            try{
-                File file=new File(getFilesDir(),sample);
-                if(sample.equals("ros.wav"))Speech.extract(this,sample,file);
-                if(preview!=null)preview.release();
-                preview=new MediaPlayer();
-                preview.setDataSource(file.getPath());
-                preview.prepare();
-                preview.start();
-            }catch(Exception error){toast("请导入参考音频");}
+        state=text(page,Reader.status,14,MUTE);
+        LinearLayout tests=row(page);
+        button(tests,"▷  原音片段",false,()->listen(sample,prefs.getInt("start"+sample,0),prefs.getInt("length"+sample,8000)));
+        button(tests,"合成试听",true,()->{
+            if(Reader.running){send("stop");return;}
+            new AlertDialog.Builder(this).setTitle("用同一段故事试听").setItems(Director.styles,(dialog,index)->{
+                if(preview!=null)preview.pause();
+                send("preview/"+index);
+            }).show();
         });
+        button(page,"截取参考片段",false,()->trim(sample));
         button(page,"＋   导入角色录音",false,()->pick(2));
-        text(page,"合成时取录音开头最多 8 秒。建议选择背景安静、语调平稳的独白。",14,MUTE);
+        text(page,"选择主音色",14,MUTE);
         button(page,"迷迭香  ·  闲置",false,()->use("ros.wav"));
         for(String key:prefs.getAll().keySet())if(key.startsWith("name"))button(page,prefs.getString(key,""),false,()->use(key.substring(4)));
         text(page,"VoxCPM2   /   "+Speech.device,14,LILAC);
+        text(page,"情绪参考  ·  仅为当前主音色生效",16,INK);
+        text(page,"可为同一角色搭配不同录音。默认全程用主音色，联网分析或合成试听时才会切换。",13,MUTE);
+        for(int style=1;style<Director.styles.length;style++){
+            int code=style;
+            String key="emotion/"+sample+"/"+style;
+            String ref=prefs.getString(key,sample);
+            String label=sample.equals(ref)?"沿用主音色":prefs.getString("name"+ref,"迷迭香");
+            button(page,Director.styles[style]+"  ·  "+label,false,()->assign(sample,code));
+        }
+        button(page,"选择角色立绘",false,()->pick(4));
+        File image=new File(getFilesDir(),"cover-"+sample);
+        if(image.isFile()){
+            button(page,"立绘亮度",false,()->choose("立绘亮度","dim",new int[]{170,120,90,45,0},new String[]{"微光","偏暗","柔和","明亮","原图"}));
+            button(page,"恢复星夜背景",false,()->{image.delete();show(2);});
+        }
+    }
+    void assign(String owner,int style){
+        if(Reader.running){toast("请先暂停");return;}
+        List<String> ids=new ArrayList<>(), labels=new ArrayList<>();
+        ids.add(owner);
+        labels.add("沿用主音色");
+        if(!owner.equals("ros.wav")){ids.add("ros.wav");labels.add("迷迭香 · 闲置");}
+        for(String key:prefs.getAll().keySet())if(key.startsWith("name")&&!key.substring(4).equals(owner)){
+            ids.add(key.substring(4));
+            labels.add(prefs.getString(key,""));
+        }
+        new AlertDialog.Builder(this).setTitle(Director.styles[style]).setItems(labels.toArray(new String[0]),(dialog,index)->{
+            prefs.edit().putString("emotion/"+owner+"/"+style,ids.get(index)).apply();
+            show(2);
+        }).show();
+    }
+    File sampleFile(String sample) throws IOException {
+        File file=new File(getFilesDir(),sample);
+        if(sample.equals("ros.wav"))Speech.extract(this,sample,file);
+        return file;
+    }
+    void listen(String sample,int start,int duration){
+        if(Reader.running){toast("请先暂停");return;}
+        try{
+            int request=++previewId;
+            if(preview!=null)preview.release();
+            preview=new MediaPlayer();
+            preview.setDataSource(sampleFile(sample).getPath());
+            preview.prepare();
+            preview.setOnSeekCompleteListener(player->{
+                if(request!=previewId)return;
+                player.start();
+                main.postDelayed(()->{if(request==previewId && player.isPlaying())player.pause();},duration);
+            });
+            preview.seekTo(start,MediaPlayer.SEEK_CLOSEST);
+        }catch(Exception error){toast("无法解码这段录音");}
+    }
+    void trim(String sample){
+        if(Reader.running){toast("请先暂停");return;}
+        try{
+            MediaPlayer player=new MediaPlayer();
+            int total;
+            try{
+                player.setDataSource(sampleFile(sample).getPath());
+                player.prepare();
+                total=Math.min(600000,player.getDuration());
+            }finally{player.release();}
+            if(total<2000){toast("录音需至少 2 秒");return;}
+            LinearLayout box=new LinearLayout(this);
+            box.setOrientation(1);
+            TextView info=text(box,"",16,INK);
+            SeekBar offset=new SeekBar(this),duration=new SeekBar(this);
+            offset.setMax(total-2000);
+            offset.setProgress(prefs.getInt("start"+sample,0));
+            duration.setMin(2000);
+            duration.setMax(Math.min(8000,total-offset.getProgress()));
+            duration.setProgress(prefs.getInt("length"+sample,8000));
+            text(box,"开始位置",14,MUTE);
+            box.addView(offset);
+            text(box,"截取时长",14,MUTE);
+            box.addView(duration);
+            SeekBar.OnSeekBarChangeListener adjust=new SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(SeekBar bar,int value,boolean user){
+                    duration.setMax(Math.min(8000,total-offset.getProgress()));
+                    info.setText(String.format(Locale.CHINA,"%.2f 秒至 %.2f 秒",offset.getProgress()/1000f,(offset.getProgress()+duration.getProgress())/1000f));
+                }
+                public void onStartTrackingTouch(SeekBar bar){}
+                public void onStopTrackingTouch(SeekBar bar){}
+            };
+            offset.setOnSeekBarChangeListener(adjust);
+            duration.setOnSeekBarChangeListener(adjust);
+            adjust.onProgressChanged(offset,0,false);
+            button(box,"试听选区",false,()->listen(sample,offset.getProgress(),duration.getProgress()));
+            new AlertDialog.Builder(this).setTitle("选取 2 到 8 秒").setView(box).setNegativeButton("取消",null)
+                .setPositiveButton("使用片段",(dialog,which)->{
+                    int start=offset.getProgress(),length=duration.getProgress();
+                    imports.submit(()->{
+                        try{
+                            new Voice(sampleFile(sample),start,length);
+                            prefs.edit().putInt("start"+sample,start).putInt("length"+sample,length).remove("voice"+sample).apply();
+                            runOnUiThread(()->toast("已保存选区，下次合成时重建音色"));
+                        }catch(Exception failure){runOnUiThread(()->toast("片段不可用，请重新选择"));}
+                    });
+                }).show();
+        }catch(Exception failure){toast("请先导入有效录音");}
     }
     void use(String id){
         if(Reader.running){toast("请先暂停");return;}
