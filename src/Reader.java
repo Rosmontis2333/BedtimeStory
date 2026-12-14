@@ -159,9 +159,10 @@ public class Reader extends Service {
     }
     void read(int run,String command,boolean cache) throws Exception {
         if(command.startsWith("preview/")){
-            int style=Integer.parseInt(command.substring(8));
-            String example="窗外的风慢慢静了下来。今晚，我们再一起读一小段故事吧。";
-            File audio=make(run,example,new int[]{style,100,0}).get();
+            int requested=Integer.parseInt(command.substring(8));
+            int style=requested%10;
+            String example=requested>=10?Emotion.examples[style]:"窗外的风慢慢静了下来。今晚，我们再一起读一小段故事吧。";
+            File audio=make(run,example,new int[]{style,Emotion.pace[style],0}).get();
             if(run==generation){
                 status=Speech.device+" · "+Director.styles[style];
                 play(run,audio);
@@ -192,6 +193,7 @@ public class Reader extends Service {
                 File file=next.get();
                 if(run!=generation)return;
                 int pause=cue[2];
+                int emotion=cue[0];
                 next=null;
                 if(index+1<lines.size() && (index+1)%32!=0){
                     cue=director.cue(this,prefs,key,lines,index+1);
@@ -212,7 +214,7 @@ public class Reader extends Service {
                         prefs.edit().putLong("minute"+book,minute).putInt("slot"+book,(slot+1)%61)
                             .putString("history"+book+slot,chapter+","+index).apply();
                     }
-                    status=Speech.device+" · "+director.state+" · "+(index+1)+"/"+lines.size();
+                    status=Speech.device+" · "+director.state+" · "+Emotion.names[emotion]+" · "+(index+1)+"/"+lines.size();
                     if(index==from) {
                         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,entries.get(chapter)).build());
                         notifier.notify(31,notice());

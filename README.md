@@ -10,7 +10,7 @@
 4. 暂停后可跳转指定句子、切换书籍或录音。睡眠定时在开始播放时生效，最后一分钟淡出。「昨晚听到哪里了」按最近 61 个有朗读记录的分钟估计位置。
 5. 选择提前生成可从当前位置离线准备音频。缓存为 24 kHz 单声道 PCM，每小时约 173 MB。设置页可清理。缓存时长和语速改变后需重新检查缓存命中。
 
-默认不发送文本。选择保存密钥并手动开启联网分析后，每次读取一组最多 32 句原文及 5 句上文，发送给 DeepSeek Flash。请求会消耗用户 API 额度。模型只提供语气、语速和停顿，朗读原文来自本地。分析失败使用本地固定风格。密钥由 Android Keystore 的 AES-GCM 密钥加密。关闭分析不删除本地标注。卸载会删除应用数据。
+默认不发送文本。选择保存密钥并手动开启联网分析后，自动模式会把每组最多 32 句原文及 5 句上文、3 句下文发送给 DeepSeek Flash。请求会消耗用户 API 额度。模型只提供语气、语速和停顿，朗读原文来自本地。分析失败使用离线规则。密钥由 Android Keystore 的 AES-GCM 密钥加密。关闭分析不删除本地标注。卸载会删除应用数据。
 
 ## 本地构建
 
@@ -22,6 +22,7 @@ gh release download model-v1 -R keanji-x/bellbird -p 'bellbird-model-v1-sd8elite
 export SIGN_STORE=/absolute/path/to/local.p12
 export PASS_FILE=/absolute/path/to/password-file
 export SAMPLE=/absolute/path/to/optional-reference.wav
+export REFERENCES=/absolute/path/to/optional-voice-folder
 bash build.sh
 ```
 
@@ -43,8 +44,23 @@ java -cp out/check me.rosmontis.bedtime.ChapterCheck
 
 ## 角色设置
 
-导入多条录音后，重新选择希望作为主音色的那一条。默认所有情绪都沿用它。需要不同表现时，点选「含笑」「怀念」「紧张」「轻声」对应的行，将同一个角色的其他片段分配给相应语气。分配关系按主音色分别保存。可用「合成试听」固定短文对比不同语气，不修改听书进度，也不请求 DeepSeek。更改片段会使相应的音频缓存失效。
+导入多条录音后，重新选择希望作为主音色的那一条。点「绑定」把同一角色的其他片段分配给相应语气。分配关系按主音色分别保存。可用「合成试听」固定短文对比不同语气，或用「试读」试听对应例句。两种试听都不修改听书进度，也不请求 DeepSeek。更改片段会使相应的音频缓存失效。
+
+本地构建可选 `REFERENCES` 目录，文件 `ros1.wav` 到 `ros8.wav` 依次对应含笑、怀念、紧张、轻声、坚定、羞涩、伤感、好奇。每段建议 2 到 8 秒。仅内置主音色会使用这些默认关联，其他角色没有绑定的情绪会回到自己的主音色。关闭动态参考后，语速、停顿和风格指令仍然生效。把起伏设到 0% 可让全书保持温柔。
+
+自动模式默认起伏为 35%，离线按词语、标点和相邻对白判断。固定模式可指定一种语气读完整本书，固定模式与 0% 模式都不会调用 API。语气设定是给模型的提示，实际表现需在 v79 设备上试听。
 
 「选择角色立绘」将本地图片缩小后存入应用私有目录，关联当前主音色。首页居中裁剪并暗化图片。可以调整亮度或恢复星夜背景。
 
 通过 `python3 test/check_package.py out/BedtimeStory.apk "$MODEL" "$SAMPLE"` 检查原模型和打包后的模型、图文件、JNI 导出符号、样本一致性。`MODEL` 为 v79 模型包路径，无样本构建可省略最后一个参数。
+
+## 情绪回归测试
+
+```sh
+platform="$ANDROID_HOME/platforms/android-35/android.jar"
+mkdir -p out/check
+javac -cp "$platform" -d out/check src/Books.java src/Emotion.java test/EmotionCheck.java
+java -cp "out/check:$platform" me.rosmontis.bedtime.EmotionCheck
+```
+
+在全新 Android 15 ranchu 模拟器上安装带九段素材的主包，首次启动前执行 `bash test/android/build.sh`，再安装 `out/check.apk` 并执行 `adb -e shell am instrument -w me.rosmontis.bedtime.check/.Checks`。该测试只在空白模拟器环境运行，用合成的低音量正弦波验证缓存播放，不验证 NPU 发声。不要把测试包安装到常用设备。

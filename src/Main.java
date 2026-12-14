@@ -65,6 +65,15 @@ public class Main extends Activity {
         super.onCreate(saved);
         shelf=new Shelf(this);
         prefs=shelf.prefs;
+        try{
+            Set<String> files=new HashSet<>(Arrays.asList(getAssets().list("")));
+            SharedPreferences.Editor editor=prefs.edit();
+            for(int index=1;index<Emotion.names.length;index++){
+                String asset="ros"+index+".wav";
+                editor.putBoolean("has/"+asset,files.contains(asset));
+            }
+            editor.apply();
+        }catch(IOException error){toast("无法读取内置参考音频");}
         if(!prefs.contains("book"))try{
             shelf.install("海边的灯塔","第一章  晚风\n黄昏时，海面慢慢变成了淡紫色。小船靠在木桥旁边，随着波浪轻轻摇晃。\n灯塔的窗子亮了起来。有人把一杯温牛奶放在窗边，翻开了昨天没有读完的书。\n第二章  星星\n远处的星星一颗接一颗地亮起来。海风吹过白色窗帘，夜晚安静极了。","demo");
         } catch(Exception failure){toast(failure.toString());}
@@ -286,6 +295,21 @@ public class Main extends Activity {
         String sample=prefs.getString("sample","ros.wav");
         text(page,prefs.getString("name"+sample,"迷迭香"),26,INK);
         state=text(page,Reader.status,14,MUTE);
+        int fixed=prefs.getInt("fixedStyle",-1);
+        LinearLayout modes=row(page);
+        button(modes,fixed==-1?"自动判断":"固定 · "+Emotion.names[fixed],false,()->{
+            String[] labels=new String[Emotion.names.length+1];
+            int[] values=new int[labels.length];
+            labels[0]="自动判断";
+            values[0]=-1;
+            for(int index=1;index<labels.length;index++){
+                labels[index]=Emotion.names[index-1];
+                values[index]=index-1;
+            }
+            choose("全书语气", "fixedStyle",values,labels);
+        });
+        button(modes,"起伏 "+prefs.getInt("strength",35)+"%",false,()->choose("情绪起伏 · 0% 全程温柔", "strength",
+            new int[]{0,20,35,60,85,100},new String[]{"0% · 平静","20% · 极轻","35% · 睡前","60% · 自然","85% · 生动","100% · 充分表达"}));
         LinearLayout tests=row(page);
         button(tests,"▷  原音片段",false,()->listen(sample,prefs.getInt("start"+sample,0),prefs.getInt("length"+sample,8000)));
         button(tests,"合成试听",true,()->{
@@ -302,13 +326,29 @@ public class Main extends Activity {
         for(String key:prefs.getAll().keySet())if(key.startsWith("name"))button(page,prefs.getString(key,""),false,()->use(key.substring(4)));
         text(page,"VoxCPM2   /   "+Speech.device,14,LILAC);
         text(page,"情绪参考  ·  仅为当前主音色生效",16,INK);
-        text(page,"可为同一角色搭配不同录音。默认全程用主音色，联网分析或合成试听时才会切换。",13,MUTE);
+        boolean dynamic=prefs.getBoolean("dynamic/"+sample,true);
+        button(page,dynamic?"按情绪切换参考音频  ·  开":"仅用主音色  ·  保留语气变化",false,()->{
+            if(Reader.running){toast("请先暂停");return;}
+            prefs.edit().putBoolean("dynamic/"+sample,!dynamic).apply();
+            show(2);
+        });
+        text(page,"离线按词语和相邻对白判断，开启 Flash 可结合上下文。点「原音」听素材，点「试读」合成该语气的例句。",13,MUTE);
         for(int style=1;style<Director.styles.length;style++){
             int code=style;
-            String key="emotion/"+sample+"/"+style;
-            String ref=prefs.getString(key,sample);
-            String label=sample.equals(ref)?"沿用主音色":prefs.getString("name"+ref,"迷迭香");
-            button(page,Director.styles[style]+"  ·  "+label,false,()->assign(sample,code));
+            String ref=Speech.reference(prefs,sample,style);
+            String label=sample.equals(ref)?"沿用主音色":prefs.getString("name"+ref,Speech.builtinLabel(ref));
+            text(page,Emotion.names[style]+"   /   "+label,16,LILAC);
+            text(page,Emotion.examples[style],14,MUTE);
+            LinearLayout actions=row(page);
+            button(actions,"原音",false,()->listen(ref,prefs.getInt("start"+ref,0),prefs.getInt("length"+ref,8000)));
+            button(actions,"试读",false,()->{
+                if(Reader.running){send("stop");return;}
+                if(preview!=null)preview.pause();
+                state.setText("正在准备"+Emotion.names[code]+"例句…");
+                send("preview/"+(10+code));
+                ((ScrollView)page.getParent()).smoothScrollTo(0,0);
+            });
+            button(actions,"绑定",false,()->assign(sample,code));
         }
         button(page,"选择角色立绘",false,()->pick(4));
         File image=new File(getFilesDir(),"cover-"+sample);
@@ -322,19 +362,23 @@ public class Main extends Activity {
         List<String> ids=new ArrayList<>(), labels=new ArrayList<>();
         ids.add(owner);
         labels.add("沿用主音色");
+        if(owner.equals("ros.wav") && prefs.getBoolean("has/ros"+style+".wav",false)){
+            ids.add("ros"+style+".wav");
+            labels.add("内置 · "+Emotion.names[style]);
+        }
         if(!owner.equals("ros.wav")){ids.add("ros.wav");labels.add("迷迭香 · 闲置");}
         for(String key:prefs.getAll().keySet())if(key.startsWith("name")&&!key.substring(4).equals(owner)){
             ids.add(key.substring(4));
             labels.add(prefs.getString(key,""));
         }
         new AlertDialog.Builder(this).setTitle(Director.styles[style]).setItems(labels.toArray(new String[0]),(dialog,index)->{
-            prefs.edit().putString("emotion/"+owner+"/"+style,ids.get(index)).apply();
+            prefs.edit().putString("emotion/"+owner+"/"+style,ids.get(index)).putBoolean("dynamic/"+owner,true).apply();
             show(2);
         }).show();
     }
     File sampleFile(String sample) throws IOException {
         File file=new File(getFilesDir(),sample);
-        if(sample.equals("ros.wav"))Speech.extract(this,sample,file);
+        if(sample.endsWith(".wav"))Speech.extract(this,sample,file);
         return file;
     }
     void listen(String sample,int start,int duration){

@@ -10,6 +10,11 @@ stage=$(mktemp -d "$PWD/out/build.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/classes" "$stage/assets"
 if [[ -n "${SAMPLE:-}" ]]; then cp "$SAMPLE" "$stage/assets/ros.wav"; fi
+if [[ -n "${REFERENCES:-}" ]]; then
+    for file in "$REFERENCES"/ros[1-8].wav; do
+        if [[ -f "$file" ]]; then cp "$file" "$stage/assets/"; fi
+    done
+fi
 unzip -q "$core" 'lib/arm64-v8a/libvoice*.so' 'lib/arm64-v8a/libQnnHtp.so' 'lib/arm64-v8a/libQnnHtpV79*.so' 'lib/arm64-v8a/libQnnSystem.so' 'lib/arm64-v8a/libonnxruntime.so' -d "$stage"
 javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -d "$stage/classes" src/*.java
 jar cf "$stage/input.jar" -C "$stage/classes" .

@@ -28,4 +28,8 @@ with zipfile.ZipFile(sys.argv[1]) as apk, zipfile.ZipFile(sys.argv[2]) as model:
         assert b'Java_io_bellbird_tts_EngineBridge_' + method.encode() + b'\0' in bridge, method
     if len(sys.argv) > 3:
         assert apk.read('assets/ros.wav') == Path(sys.argv[3]).read_bytes()
+    if len(sys.argv) > 4:
+        for index in range(1,9):
+            leaf = f'ros{index}.wav'
+            assert apk.read('assets/'+leaf) == (Path(sys.argv[4]) / leaf).read_bytes()
     print('Model, graphs, JNI exports and supplied sample verified')

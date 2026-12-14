@@ -62,19 +62,29 @@ final class Speech {
         String existing=shelf.prefs.getString("voice"+sample,null);
         if (existing!=null) return existing;
         File file=new File(shelf.app.getFilesDir(),sample);
-        if (sample.equals("ros.wav")) extract(shelf.app,sample,file);
+        if (sample.endsWith(".wav")) extract(shelf.app,sample,file);
         Voice audio=new Voice(file,shelf.prefs.getInt("start"+sample,0),shelf.prefs.getInt("length"+sample,8000));
         int[] status=new int[1];
-        String result=nativeCreateVoiceFromPcm(shelf.prefs.getString("name"+sample,"迷迭香"),audio.pcm,audio.rate,"zh-CN",cancel,status);
+        String result=nativeCreateVoiceFromPcm(shelf.prefs.getString("name"+sample,builtinLabel(sample)),audio.pcm,audio.rate,"zh-CN",cancel,status);
         if (result==null || status[0]!=0) throw new IOException("音色创建失败 "+status[0]);
         String id=new JSONObject(result).getString("voice_id");
         shelf.prefs.edit().putString("voice"+sample,id).apply();
         return id;
     }
+    static String builtinLabel(String sample){
+        return sample.matches("ros[1-8]\\.wav")?"迷迭香 · "+Emotion.names[sample.charAt(3)-'0']:"迷迭香";
+    }
+    static String reference(SharedPreferences prefs,String main,int style){
+        if(!prefs.getBoolean("dynamic/"+main,true))return main;
+        String asset="ros"+style+".wav";
+        String fallback=main.equals("ros.wav") && prefs.getBoolean("has/"+asset,false)?asset:main;
+        return prefs.getString("emotion/"+main+"/"+style,fallback);
+    }
     static File produce(Shelf shelf,String text,int style,int speed) throws Exception {
         String main=shelf.prefs.getString("sample","ros.wav");
-        String sample=shelf.prefs.getString("emotion/"+main+"/"+style,main);
-        String unique=sample+"/"+shelf.prefs.getInt("start"+sample,0)+"/"+shelf.prefs.getInt("length"+sample,8000)+"/"+style+"/"+speed+"/"+text;
+        String sample=reference(shelf.prefs,main,style);
+        String prompt=Emotion.prompt(style,shelf.prefs.getInt("strength",35));
+        String unique=sample+"/"+shelf.prefs.getInt("start"+sample,0)+"/"+shelf.prefs.getInt("length"+sample,8000)+"/"+prompt+"/"+speed+"/"+text;
         String hash=android.util.Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(unique.getBytes("UTF-8")),11);
         File cache=new File(shelf.app.getFilesDir(),"audio");
         cache.mkdirs();
@@ -87,7 +97,7 @@ final class Speech {
         try {
             String id=voice(shelf,sample,cancel);
             int[] meta=new int[2];
-            stream=nativeSynthesizeStreamWithControl(text,id,speed/100f,Director.styles[style],cancel,meta);
+            stream=nativeSynthesizeStreamWithControl(text,id,speed/100f,prompt,cancel,meta);
             if (stream==0) throw new IOException("合成失败 "+meta[0]);
             ByteBuffer buffer=ByteBuffer.allocateDirect(9600);
             try (FileOutputStream out=new FileOutputStream(pending)) {

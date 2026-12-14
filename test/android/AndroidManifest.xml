@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="me.rosmontis.bedtime.check">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
+    <application android:label="BedtimeStory checks"/>
+    <instrumentation android:name=".Checks" android:targetPackage="me.rosmontis.bedtime"/>
+</manifest>
