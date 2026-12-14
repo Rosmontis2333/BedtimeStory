@@ -1,0 +1,8 @@
+out/
+*.apk
+*.wav
+*.p12
+*.jks
+*.key
+*.properties
+.DS_Store
