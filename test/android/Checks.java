@@ -95,7 +95,7 @@ public class Checks extends Instrumentation {
             folder.mkdirs();
             List<String> lines=Files.readAllLines(new File(app.getFilesDir(),"books/demo/0.txt").toPath());
             for(String line:lines){
-                String unique="ros.wav/0/8000/温柔自然，轻声讲故事/95/"+line;
+                String unique="ros.wav/0/8000/平静自然，平铺直叙，语速均匀，语调平稳，音量稳定/95/"+line;
                 String hash=Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(unique.getBytes("UTF-8")),11);
                 File file=new File(folder,hash+".pcm");
                 if(!file.createNewFile())throw new IOException("Fixture collision");
@@ -107,6 +107,7 @@ public class Checks extends Instrumentation {
                     }
                 }
             }
+            prefs.edit().putInt("minutes",-1).putInt("fixedStyle",7).putInt("strength",100).apply();
             app.startForegroundService(service.setAction("play"));
             started=true;
             long deadline=SystemClock.elapsedRealtime()+10000;
@@ -116,6 +117,31 @@ public class Checks extends Instrumentation {
             Thread.sleep(3200);
             if(prefs.getInt("linedemo",0)!=1 || prefs.getInt("chapterdemo",0)!=0)throw new AssertionError("Pause failed");
             if(!prefs.contains("historydemo0"))throw new AssertionError("Missing sleep history");
+            File first=new File(app.getFilesDir(),"books/demo/0.txt");
+            File second=new File(app.getFilesDir(),"books/demo/1.txt");
+            List<String> original=Files.readAllLines(second.toPath());
+            try{
+                Files.write(first.toPath(),Collections.nCopies(34,lines.get(0)));
+                Files.write(second.toPath(),Collections.nCopies(4,lines.get(0)));
+                try(RandomAccessFile clip=new RandomAccessFile(fixtures.get(fixtures.size()-lines.size()),"rw")){
+                    clip.setLength(4800);
+                }
+                prefs.edit().putInt("linedemo",26).putInt("minutes",45).apply();
+                app.startForegroundService(service.setAction("play"));
+                deadline=SystemClock.elapsedRealtime()+10000;
+                while(prefs.getInt("linedemo",0)==26 && SystemClock.elapsedRealtime()<deadline)Thread.sleep(20);
+                long start=SystemClock.elapsedRealtime();
+                if(prefs.getInt("linedemo",0)!=27)throw new AssertionError("Resume failed");
+                while(prefs.getInt("chapterdemo",0)==0 && SystemClock.elapsedRealtime()<deadline)Thread.sleep(20);
+                long elapsed=SystemClock.elapsedRealtime()-start;
+                app.startService(service.setAction("stop"));
+                if(prefs.getInt("chapterdemo",0)!=1 || Math.abs(elapsed-3150)>300)
+                    throw new AssertionError("Seven 450 ms intervals took "+elapsed+" ms");
+                result.putString("intervals","Seven intervals across sentence 32 and chapter boundary: "+elapsed+" ms");
+            }finally{
+                Files.write(first.toPath(),lines);
+                Files.write(second.toPath(),original);
+            }
             result.putString("result","PASS: endpoint keys, book removal, nine reference mappings and decodes, role isolation, fixed mode, cached PCM, next sentence, pause and sleep history");
             code=Activity.RESULT_OK;
         }catch(Throwable error){

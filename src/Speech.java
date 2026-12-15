@@ -24,7 +24,7 @@ final class Speech {
             try {
                 initialize(shelf);
                 diagnosis="正在合成测试句…";
-                File output=render(shelf,"晚安，愿你有个好梦。",0,95,true);
+                File output=render(shelf,"晚安，愿你有个好梦。",shelf.prefs.getInt("speed",95),true);
                 try {
                     if(output.length()<4800)throw new IOException("音频过短");
                     int audible=0;
@@ -119,13 +119,12 @@ final class Speech {
         String fallback=main.equals("ros.wav") && prefs.getBoolean("has/"+asset,false)?asset:main;
         return prefs.getString("emotion/"+main+"/"+style,fallback);
     }
-    static File produce(Shelf shelf,String text,int style,int speed) throws Exception {
-        return render(shelf,text,style,speed,false);
+    static File produce(Shelf shelf,String text,int speed) throws Exception {
+        return render(shelf,text,speed,false);
     }
-    private static File render(Shelf shelf,String text,int style,int speed,boolean test) throws Exception {
-        String main=shelf.prefs.getString("sample","ros.wav");
-        String sample=reference(shelf.prefs,main,style);
-        String prompt=Emotion.prompt(style,shelf.prefs.getInt("strength",35));
+    private static File render(Shelf shelf,String text,int speed,boolean test) throws Exception {
+        String sample=shelf.prefs.getString("sample","ros.wav");
+        String prompt=Calm.PROMPT;
         String unique=sample+"/"+shelf.prefs.getInt("start"+sample,0)+"/"+shelf.prefs.getInt("length"+sample,8000)+"/"+prompt+"/"+speed+"/"+text;
         String hash=android.util.Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(unique.getBytes("UTF-8")),11);
         File cache=new File(shelf.app.getFilesDir(),"audio");

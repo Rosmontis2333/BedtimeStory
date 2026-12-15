@@ -465,60 +465,20 @@ public class Main extends Activity {
             if(Reader.running){toast("请先暂停");return;}
             Speech.check(shelf);
         });
-        int fixed=prefs.getInt("fixedStyle",-1);
-        LinearLayout modes=row(page);
-        button(modes,fixed==-1?"自动判断":"固定 · "+Emotion.names[fixed],false,()->{
-            String[] labels=new String[Emotion.names.length+1];
-            int[] values=new int[labels.length];
-            labels[0]="自动判断";
-            values[0]=-1;
-            for(int index=1;index<labels.length;index++){
-                labels[index]=Emotion.names[index-1];
-                values[index]=index-1;
-            }
-            choose("全书语气", "fixedStyle",values,labels);
-        });
-        slider(page,"情绪起伏","strength",35,0,100,"%");
+        text(page,"平静朗读  ·  句间停顿 350 毫秒",16,LILAC);
+        text(page,"旁白、对话和章节标题均使用主音色，保持相同语速。开播前先缓冲最多三句。",13,MUTE);
         LinearLayout tests=row(page);
         button(tests,"▷  原音片段",false,()->listen(sample,prefs.getInt("start"+sample,0),prefs.getInt("length"+sample,8000)));
         button(tests,"合成试听",true,()->{
             if(Reader.running){send("stop");return;}
-            new AlertDialog.Builder(this).setTitle("用同一段故事试听").setItems(Director.styles,(dialog,index)->{
-                if(preview!=null)preview.pause();
-                send("preview/"+index);
-            }).show();
+            if(preview!=null)preview.pause();
+            send("preview/0");
         });
         button(page,"截取参考片段",false,()->trim(sample));
         button(page,"＋   导入角色录音",false,()->pick(2));
         text(page,"选择主音色",14,MUTE);
         button(page,"迷迭香  ·  闲置",false,()->use("ros.wav"));
         for(String key:prefs.getAll().keySet())if(key.startsWith("name"))button(page,prefs.getString(key,""),false,()->use(key.substring(4)));
-        text(page,"情绪参考  ·  仅为当前主音色生效",16,INK);
-        boolean dynamic=prefs.getBoolean("dynamic/"+sample,true);
-        button(page,dynamic?"按情绪切换参考音频  ·  开":"仅用主音色  ·  保留语气变化",false,()->{
-            if(Reader.running){toast("请先暂停");return;}
-            prefs.edit().putBoolean("dynamic/"+sample,!dynamic).apply();
-            show(2);
-        });
-        text(page,"离线按词语和相邻对白判断，开启 Flash 可结合上下文。点「原音」听素材，点「试读」合成该语气的例句。",13,MUTE);
-        for(int style=1;style<Director.styles.length;style++){
-            int code=style;
-            String ref=Speech.reference(prefs,sample,style);
-            String label=sample.equals(ref)?"沿用主音色":prefs.getString("name"+ref,Speech.builtinLabel(ref));
-            LinearLayout mood=card(page,false);
-            text(mood,Emotion.names[style]+"   ·   "+label,16,LILAC);
-            text(mood,Emotion.examples[style],14,INK);
-            LinearLayout actions=row(mood);
-            button(actions,"原音",false,()->listen(ref,prefs.getInt("start"+ref,0),prefs.getInt("length"+ref,8000)));
-            button(actions,"试读",false,()->{
-                if(Reader.running){send("stop");return;}
-                if(preview!=null)preview.pause();
-                state.setText("正在准备"+Emotion.names[code]+"例句…");
-                send("preview/"+(10+code));
-                ((ScrollView)page.getParent()).smoothScrollTo(0,0);
-            });
-            button(actions,"绑定",false,()->assign(sample,code));
-        }
         button(page,"选择角色立绘",false,()->pick(4));
         File image=new File(getFilesDir(),"cover-"+sample);
         if(image.isFile()){
@@ -700,16 +660,12 @@ public class Main extends Activity {
         });
         LinearLayout api=card(page,false);
         String address=prefs.getString("endpoint",Endpoint.DEFAULT);
-        text(api,"语气分析   ·   "+(prefs.getBoolean("ai",false)?"联网":"离线"),17,LILAC);
+        text(api,"语气分析   ·   已停用",17,LILAC);
         text(api,prefs.getString("model",Endpoint.MODEL),18,INK);
         text(api,address,13,MUTE);
-        text(api,"联网后会将小说片段和相邻上下文发送至此地址，可能产生费用。音频仅在本机处理。",13,MUTE);
+        text(api,"保留 API 配置。平静朗读不调用联网分析。",13,MUTE);
         LinearLayout actions=row(api);
         button(actions,"配置 API",true,this::configure);
-        button(actions,prefs.getBoolean("ai",false)?"关闭联网":"启用联网",false,()->{
-            if(!prefs.contains("secret")){toast("请先保存密钥");configure();return;}
-            prefs.edit().putBoolean("ai",!prefs.getBoolean("ai",false)).apply();show(3);
-        });
         LinearLayout ambience=card(page,false);
         text(ambience,"背景声音",17,LILAC);
         button(ambience,"导入循环环境音",false,()->pick(3));
